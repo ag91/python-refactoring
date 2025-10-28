@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 from typing import Dict, Generic, Iterable, Iterator, List, MutableMapping, Tuple, TypeVar
 
 K = TypeVar("K")
@@ -25,67 +26,49 @@ class LRUCache(Generic[K, V]):
         if not isinstance(capacity, int) or capacity <= 0:
             raise ValueError("capacity must be a positive integer")
         self._cap: int = capacity
-        self._data: Dict[K, V] = {}
-        self._order: List[K] = []  # least-recently used at index 0, most-recently used at end
+        self._order: collections.OrderedDict = collections.OrderedDict()  # least-recently used at index 0, most-recently used at end
 
     def __len__(self) -> int:
-        return len(self._data)
+        return len(self._order)
 
     def __contains__(self, key: K) -> bool:
-        return key in self._data
+        return self._order.get(key) is not None
 
     def __iter__(self) -> Iterator[K]:
         # iterate from most-recently used to least-recently used
-        for k in reversed(self._order):
+        for k in reversed(self._order.keys()):
             yield k
 
-    def _touch(self, key: K) -> None:
-        # move key to the end (most recently used)
-        try:
-            idx = self._order.index(key)
-        except ValueError:
-            return
-        else:
-            # remove and append; O(n) but simple
-            del self._order[idx]
-            self._order.append(key)
+    def __getitem__(self, key: K) -> V | None:
+        return self.get(key)
 
     def get(self, key: K, default: V | None = None) -> V | None:
-        if key in self._data:
-            self._touch(key)
-            return self._data[key]
-        return default
+        v = self._order.get(key)
+        if v:
+            self._order.move_to_end(key, last=False)
+        return v
+
+    def __setitem__(self, key: K, value: V) -> None:
+        return self.set(key,value)
 
     def set(self, key: K, value: V) -> None:
-        if key in self._data:
-            self._data[key] = value
-            self._touch(key)
+        if self._order.get(key):
+            self._order[key] = value
+            self._order.move_to_end(key, last=False)
             return
-        self._data[key] = value
-        self._order.append(key)
-        if len(self._data) > self._cap:
-            # Evict least-recently used
-            try:
-                lru = self._order.pop(0)
-            except IndexError:
-                # Should not happen, but keep defensive
-                lru = None  # type: ignore[assignment]
-            if lru is not None:
-                try:
-                    del self._data[lru]
-                except KeyError:
-                    # Inconsistent state; safe-guard cleanup
-                    pass
+        self._order[key] = value
+        self._order.move_to_end(key, last=False)
+        if len(self._order) > self._cap:
+            self._order.popitem()
 
     def items(self) -> Iterable[Tuple[K, V]]:
         # Return items from most to least recent
-        for k in self:
-            yield (k, self._data[k])
+        return iter(self._order.items())
 
     # Convenience aliases
     def put(self, key: K, value: V) -> None:
         self.set(key, value)
 
     def __repr__(self) -> str:
-        body = ", ".join(f"{k!r}: {self._data[k]!r}" for k in self._order)
-        return f"LRUCache({{{body}}}, capacity={self._cap})"
+        body = self._order
+        return f"LRUCache({{{body.__repr__().removeprefix('OrderedDict(')[:-1]}}}, capacity={self._cap})"
